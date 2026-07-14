@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Storm pattern &amp; hydrograph shape</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0b1220;
+    --panel: #121c2e;
+    --panel-2: #0e1626;
+    --line: #263349;
+    --text: #e8ecf1;
+    --text-dim: #8a97ab;
+    --rain: #4fa3d1;
+    --flow: #ef8354;
+    --peak: #f2c14e;
+    --accent: #3fc1a3;
+  }
+  *{ box-sizing:border-box; }
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:'Inter', sans-serif; line-height:1.6;
+  }
+  .wrap{ max-width:980px; margin:0 auto; padding: 64px 24px 100px; }
+  .eyebrow{
+    font-family:'IBM Plex Mono', monospace; font-size:12px; letter-spacing:0.12em;
+    text-transform:uppercase; color:var(--accent); margin:0 0 14px;
+  }
+  h1{
+    font-family:'Fraunces', serif; font-weight:600; font-size:44px; line-height:1.12;
+    margin:0 0 18px; letter-spacing:-0.01em;
+  }
+  .lede{ font-size:17px; color:var(--text-dim); max-width:640px; margin:0 0 40px; }
+  .lede code{ font-family:'IBM Plex Mono', monospace; color:var(--text); font-size:15px; }
+
+  .panel{
+    background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    padding:28px; margin-bottom:28px;
+  }
+
+  .controls{ display:flex; flex-wrap:wrap; gap:24px; align-items:flex-end; margin-bottom:22px; }
+  .pattern-group{ display:flex; gap:8px; flex-wrap:wrap; }
+  .pbtn{
+    font-family:'IBM Plex Mono', monospace; font-size:12.5px; color:var(--text-dim);
+    background:var(--panel-2); border:1px solid var(--line); border-radius:8px;
+    padding:9px 14px; cursor:pointer; transition:all .15s ease;
+  }
+  .pbtn:hover{ border-color: var(--accent); color:var(--text); }
+  .pbtn.active{ background:var(--accent); color:#06231c; border-color:var(--accent); font-weight:500; }
+
+  .slider-group{ display:flex; flex-direction:column; gap:6px; min-width:180px; }
+  .slider-group label{ font-size:12px; color:var(--text-dim); font-family:'IBM Plex Mono', monospace; }
+  .slider-row{ display:flex; align-items:center; gap:10px; }
+  input[type=range]{ flex:1; accent-color: var(--accent); }
+  .slider-val{ font-family:'IBM Plex Mono', monospace; font-size:13px; min-width:52px; }
+
+  .playbar{ display:flex; gap:10px; align-items:center; margin-left:auto; }
+  .playbtn{
+    font-family:'Inter', sans-serif; font-size:13px; font-weight:500; color:#06231c;
+    background:var(--accent); border:none; border-radius:8px; padding:10px 18px; cursor:pointer;
+  }
+  .compare-toggle{ display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-dim); }
+
+  canvas{ width:100%; display:block; }
+  .axis-note{ font-size:11px; color:var(--text-dim); font-family:'IBM Plex Mono', monospace; margin-top:4px; }
+
+  .stats{ display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-top:22px; }
+  .stat{ background:var(--panel-2); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .stat .k{ font-size:12px; color:var(--text-dim); font-family:'IBM Plex Mono', monospace; }
+  .stat .v{ font-family:'Fraunces', serif; font-size:26px; margin-top:4px; }
+
+  .grid4{ display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-top:8px; }
+  .card{ background:var(--panel-2); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card h3{ font-size:14px; margin:0 0 6px; font-weight:600; }
+  .card p{ font-size:13px; color:var(--text-dim); margin:0; }
+  .card .swatch{ width:22px; height:22px; border-radius:5px; margin-bottom:10px; }
+
+  footer{ margin-top:40px; font-size:12.5px; color:var(--text-dim); border-top:1px solid var(--line); padding-top:20px; }
+
+  @media (max-width:720px){
+    h1{ font-size:32px; }
+    .grid4{ grid-template-columns:repeat(2,1fr); }
+    .stats{ grid-template-columns:1fr; }
+    .playbar{ margin-left:0; width:100%; justify-content:flex-start; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <p class="eyebrow">Rainfall-runoff / unit hydrograph</p>
+  <h1>Same rain. Different order.<br>Different flood.</h1>
+  <p class="lede">
+    Move the same total rainfall <code>depth</code> to the front, the middle, or the back of the same
+    storm <code>duration</code>, and watch the runoff hydrograph change shape, peak, and timing —
+    even though nothing about the total volume changed.
+  </p>
+
+  <div class="panel">
+    <div class="controls">
+      <div class="pattern-group" id="pattern-buttons"></div>
+
+      <div class="slider-group">
+        <label>Storm duration</label>
+        <div class="slider-row">
+          <input type="range" id="duration" min="4" max="16" step="1" value="8">
+          <span class="slider-val" id="duration-out">8 h</span>
+        </div>
+      </div>
+
+      <div class="slider-group">
+        <label>Total rainfall depth</label>
+        <div class="slider-row">
+          <input type="range" id="depth" min="20" max="100" step="5" value="60">
+          <span class="slider-val" id="depth-out">60 mm</span>
+        </div>
+      </div>
+
+      <div class="playbar">
+        <label class="compare-toggle"><input type="checkbox" id="compare"> Compare all four</label>
+        <button class="playbtn" id="play-btn">Animate ▸</button>
+      </div>
+    </div>
+
+    <canvas id="hyeto"></canvas>
+    <div class="axis-note">rainfall intensity, mm / hr</div>
+    <canvas id="hydro" style="margin-top:14px;"></canvas>
+    <div class="axis-note">discharge, m³ / s — time in hours →</div>
+
+    <div class="stats">
+      <div class="stat"><div class="k">peak discharge</div><div class="v" id="stat-peak">–</div></div>
+      <div class="stat"><div class="k">time to peak</div><div class="v" id="stat-tp">–</div></div>
+      <div class="stat"><div class="k">runoff volume</div><div class="v" id="stat-vol">–</div></div>
+    </div>
+  </div>
+
+  <div class="grid4">
+    <div class="card"><div class="swatch" style="background:#4fa3d1"></div><h3>Uniform</h3><p>Constant intensity across the storm. The baseline case — no timing bias.</p></div>
+    <div class="card"><div class="swatch" style="background:#f2c14e"></div><h3>Front-loaded</h3><p>Intense burst early, tapering off. Peak arrives sooner and slightly lower.</p></div>
+    <div class="card"><div class="swatch" style="background:#ef8354"></div><h3>Center-loaded</h3><p>Intensity converges mid-storm, like a design storm. Usually the sharpest, highest peak.</p></div>
+    <div class="card"><div class="swatch" style="background:#3fc1a3"></div><h3>Back-loaded</h3><p>Heaviest rain lands last, on an already-wetting basin. Peak is delayed and often amplified.</p></div>
+  </div>
+
+  <footer>
+    Synthetic teaching model: triangular unit hydrograph (T<sub>p</sub> = 4 h, T<sub>b</sub> = 11 h),
+    constant runoff coefficient C = 0.55, discrete convolution of effective rainfall against the unit
+    hydrograph. Illustrative only — not calibrated to a specific basin.
+  </footer>
+</div>
+
+<script>
+const patterns = [
+  {id:'uniform', label:'Uniform', color:'#4fa3d1'},
+  {id:'front', label:'Front-loaded', color:'#f2c14e'},
+  {id:'center', label:'Center-loaded', color:'#ef8354'},
+  {id:'back', label:'Back-loaded', color:'#3fc1a3'}
+];
+let state = { pattern:'uniform', duration:8, depth:60, reveal:1, compare:false };
+
+const btnWrap = document.getElementById('pattern-buttons');
+patterns.forEach(p=>{
+  const b = document.createElement('button');
+  b.className = 'pbtn'; b.textContent = p.label; b.dataset.id = p.id;
+  b.addEventListener('click', ()=>{ state.pattern=p.id; state.reveal=1; highlight(); render(); });
+  btnWrap.appendChild(b);
+});
+function highlight(){
+  [...btnWrap.children].forEach(b=> b.classList.toggle('active', b.dataset.id===state.pattern));
+}
+highlight();
+
+const durationEl = document.getElementById('duration');
+const depthEl = document.getElementById('depth');
+const compareEl = document.getElementById('compare');
+durationEl.addEventListener('input', ()=>{ state.duration=+durationEl.value; document.getElementById('duration-out').textContent=state.duration+' h'; render(); });
+depthEl.addEventListener('input', ()=>{ state.depth=+depthEl.value; document.getElementById('depth-out').textContent=state.depth+' mm'; render(); });
+compareEl.addEventListener('change', ()=>{ state.compare = compareEl.checked; render(); });
+
+const TOTAL_HOURS = 40;
+const C = 0.55;
+
+function rainfallSeries(patternId, D=state.duration, P=state.depth){
+  const arr = new Array(TOTAL_HOURS).fill(0);
+  let weights = new Array(D).fill(1);
+  if(patternId==='front'){ for(let i=0;i<D;i++) weights[i]=D-i; }
+  else if(patternId==='back'){ for(let i=0;i<D;i++) weights[i]=i+1; }
+  else if(patternId==='center'){ const mid=(D-1)/2; for(let i=0;i<D;i++) weights[i]=D-Math.abs(i-mid)*2; }
+  const wsum = weights.reduce((a,b)=>a+b,0);
+  for(let i=0;i<D;i++) arr[i]=P*weights[i]/wsum;
+  return arr;
+}
+function unitHydrograph(){
+  const Tp=4, Tb=11; const raw=[];
+  for(let t=0;t<TOTAL_HOURS;t++){
+    let v=0;
+    if(t<=Tp) v=t/Tp; else if(t<=Tb) v=(Tb-t)/(Tb-Tp);
+    raw.push(Math.max(v,0));
+  }
+  const area = raw.reduce((a,b)=>a+b,0);
+  return raw.map(v=>v/area);
+}
+function hydrographSeries(rain){
+  const uh = unitHydrograph();
+  const eff = rain.map(r=>r*C);
+  const q = new Array(TOTAL_HOURS).fill(0);
+  for(let i=0;i<TOTAL_HOURS;i++){
+    let sum=0;
+    for(let k=0;k<=i;k++) sum += eff[k]*uh[i-k];
+    q[i] = sum*2.2 + 3;
+  }
+  return q;
+}
+
+function setupCanvas(cv,h){
+  const dpr = window.devicePixelRatio||1;
+  const w = cv.clientWidth || 900;
+  cv.width = w*dpr; cv.height = h*dpr;
+  cv.style.height = h+'px';
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  return {ctx,w,h};
+}
+const hyetoCv = document.getElementById('hyeto');
+const hydroCv = document.getElementById('hydro');
+const muted = '#8a97ab', gridColor='#263349';
+
+function render(){
+  const revealN = Math.max(1, Math.round(TOTAL_HOURS*state.reveal));
+  const {ctx:c1,w:w1,h:h1} = setupCanvas(hyetoCv, 120);
+  c1.clearRect(0,0,w1,h1);
+  const padL=46, padR=10, padTop=8, padBot=14;
+  const plotW=w1-padL-padR, plotH=h1-padTop-padBot;
+
+  const {ctx:c2,w:w2,h:h2} = setupCanvas(hydroCv, 220);
+  c2.clearRect(0,0,w2,h2);
+  const padL2=46, padR2=10, padTop2=8, padBot2=24;
+  const plotW2=w2-padL2-padR2, plotH2=h2-padTop2-padBot2;
+
+  const activePatterns = state.compare ? patterns : patterns.filter(p=>p.id===state.pattern);
+  const allSeries = activePatterns.map(p=>{
+    const rain = rainfallSeries(p.id);
+    const q = hydrographSeries(rain);
+    return {p, rain, q};
+  });
+  const maxRain = Math.max(...allSeries.flatMap(s=>s.rain), 5);
+  const maxQ = Math.max(...allSeries.flatMap(s=>s.q), 10)*1.15;
+
+  c1.fillStyle=muted; c1.font='11px IBM Plex Mono, monospace'; c1.textAlign='right';
+  c1.fillText(maxRain.toFixed(0), padL-8, padTop+10);
+  c1.fillText('0', padL-8, padTop+plotH);
+  c1.strokeStyle=gridColor; c1.beginPath(); c1.moveTo(padL,padTop); c1.lineTo(padL,padTop+plotH); c1.lineTo(padL+plotW,padTop+plotH); c1.stroke();
+
+  c2.fillStyle=muted; c2.font='11px IBM Plex Mono, monospace'; c2.textAlign='right';
+  c2.fillText(maxQ.toFixed(0), padL2-8, padTop2+10);
+  c2.fillText('0', padL2-8, padTop2+plotH2);
+  c2.textAlign='center';
+  for(let t=0;t<=TOTAL_HOURS;t+=8) c2.fillText(t+'h', padL2+(t/TOTAL_HOURS)*plotW2, padTop2+plotH2+16);
+  c2.strokeStyle=gridColor; c2.beginPath(); c2.moveTo(padL2,padTop2); c2.lineTo(padL2,padTop2+plotH2); c2.lineTo(padL2+plotW2,padTop2+plotH2); c2.stroke();
+
+  const barW = plotW/TOTAL_HOURS;
+  allSeries.forEach(({p,rain})=>{
+    c1.fillStyle = p.color + (state.compare ? 'aa' : 'ff');
+    for(let i=0;i<revealN;i++){
+      const bh = (rain[i]/maxRain)*plotH;
+      if(bh<=0) continue;
+      c1.fillRect(padL+i*barW+1, padTop, Math.max(barW/allSeries.length-1,1), bh);
+    }
+  });
+
+  allSeries.forEach(({p,q})=>{
+    c2.strokeStyle = p.color; c2.lineWidth = 2.2; c2.beginPath();
+    for(let i=0;i<revealN;i++){
+      const x = padL2+(i/(TOTAL_HOURS-1))*plotW2;
+      const y = padTop2+plotH2-(q[i]/maxQ)*plotH2;
+      if(i===0) c2.moveTo(x,y); else c2.lineTo(x,y);
+    }
+    c2.stroke();
+  });
+
+  if(revealN>=TOTAL_HOURS && !state.compare){
+    const {rain,q} = allSeries[0];
+    const peakVal = Math.max(...q);
+    const peakIdx = q.indexOf(peakVal);
+    document.getElementById('stat-peak').textContent = peakVal.toFixed(1)+' m³/s';
+    document.getElementById('stat-tp').textContent = peakIdx+' h';
+    document.getElementById('stat-vol').textContent = rain.reduce((a,b)=>a+b,0).toFixed(0)+' mm';
+  } else if(state.compare){
+    document.getElementById('stat-peak').textContent = '—';
+    document.getElementById('stat-tp').textContent = '—';
+    document.getElementById('stat-vol').textContent = state.depth+' mm';
+  }
+}
+
+let animId;
+document.getElementById('play-btn').addEventListener('click', ()=>{
+  if(animId) cancelAnimationFrame(animId);
+  state.reveal=0;
+  const start = performance.now(), dur=1600;
+  function step(now){
+    state.reveal = Math.min(1,(now-start)/dur);
+    render();
+    if(state.reveal<1) animId = requestAnimationFrame(step);
+  }
+  animId = requestAnimationFrame(step);
+});
+
+window.addEventListener('resize', render);
+render();
+</script>
+</body>
+</html>
